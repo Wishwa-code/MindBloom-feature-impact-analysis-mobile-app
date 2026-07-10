@@ -1,0 +1,16 @@
+<USER_REQUEST>
+you have got it totaly wrong but its okey because you joined in the front ned codebase correctly without missing any part now   i have taken the whole plan from backend coding agent, now can you create implementation plan how we can rearrange the front end navigation to match this plan but we cant miss any already implemented features or change design aethtic "MindBloom Project Handover: 4-Step Architecture & API Specifications
+This document serves as a complete architectural guide and API specification for the MindBloom recovery application. It details how the backend is structured and provides instructions for the frontend (Flutter) agent to implement the user interfaces.
+
+🏗️ Backend Folder Structure
+The server is organized using a Feature-Based (Modular) structure under the 
+server/features/
+ directory. Each step of the user journey is isolated:
+
+text
+
+server/
+├── config/
+│   ├── db.js
+│   └── gemini.js            # Initializes the Google Generative AI client
+<truncated 6929 bytes>
