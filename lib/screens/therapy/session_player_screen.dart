@@ -115,27 +115,59 @@ class _SessionPlayerScreenState extends State<SessionPlayerScreen> with TickerPr
             : 'Completed Day ${widget.currentDay} of ${widget.planType} plan.',
       });
 
-      // 2. Update local state
+      // 2. Update local state — mark today's progress as fully complete
       await prefs.setInt('activePlanProgress', 3);
-      
-      // Update XP Points (+50 XP) and Streak
-      final currentPoints = prefs.getInt('xpPoints') ?? 1250;
-      final currentXP = prefs.getInt('currentXP') ?? 340;
-      final currentStreak = prefs.getInt('streakDays') ?? 7;
 
-      await prefs.setInt('xpPoints', currentPoints + 50);
-      await prefs.setInt('currentXP', (currentXP + 50) % 500); // 500 XP per level
-      await prefs.setInt('streakDays', currentStreak + 1);
+      // 3. XP — award 50 XP for completing all 3 activities in one day
+      final currentPoints = prefs.getInt('xpPoints') ?? 0;
+      final currentXP    = prefs.getInt('currentXP') ?? 0;
+      const xpPerSession = 50;
+      const xpPerLevel  = 500;
+
+      await prefs.setInt('xpPoints', currentPoints + xpPerSession);
+      await prefs.setInt('currentXP', (currentXP + xpPerSession) % xpPerLevel);
+
+      // Increment XP level every time currentXP wraps around 500
+      final newXP = (currentXP + xpPerSession);
+      if (newXP >= xpPerLevel) {
+        final currentLevel = prefs.getInt('xpLevel') ?? 1;
+        await prefs.setInt('xpLevel', currentLevel + 1);
+      }
+
+      // 4. Streak — date-aware: consecutive-day check
+      final todayStr     = DateTime.now().toIso8601String().substring(0, 10); // YYYY-MM-DD
+      final lastDayStr   = prefs.getString('lastActivityDate') ?? '';
+      final currentStreak = prefs.getInt('streakDays') ?? 0;
+
+      int newStreak;
+      if (lastDayStr == todayStr) {
+        // Same day — already counted, don't increment
+        newStreak = currentStreak;
+      } else {
+        final yesterday = DateTime.now().subtract(const Duration(days: 1))
+            .toIso8601String().substring(0, 10);
+        if (lastDayStr == yesterday) {
+          // Consecutive day — extend streak
+          newStreak = currentStreak + 1;
+        } else {
+          // Streak broken — reset
+          newStreak = 1;
+        }
+      }
+
+      await prefs.setInt('streakDays', newStreak);
+      await prefs.setString('lastActivityDate', todayStr);
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Session completed! +50 XP and +1 Streak Day! 🌱'),
-            backgroundColor: Color(0xFF2C8A4B),
+          SnackBar(
+            content: Text('Session completed! +$xpPerSession XP • 🔥 $newStreak day streak!'),
+            backgroundColor: const Color(0xFF2C8A4B),
           ),
         );
         Navigator.pop(context, true);
       }
+
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

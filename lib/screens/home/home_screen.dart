@@ -29,14 +29,14 @@ class _HomeScreenState extends State<HomeScreen> {
   static const Color muted = Color(0xFF6E8480);
 
   String userName = '';
-  Map<String, dynamic>? latestAssessment;
+  List<Map<String, dynamic>> recentActivities = [];
   bool loadingRecent = true;
 
   @override
   void initState() {
     super.initState();
     loadUserData();
-    loadLatestAssessment();
+    loadRecentActivities();
   }
 
   Future<void> loadUserData() async {
@@ -46,13 +46,14 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  Future<void> loadLatestAssessment() async {
+  Future<void> loadRecentActivities() async {
+    setState(() => loadingRecent = true);
     try {
-      final response = await ApiService().get('/assessment/latest');
-
+      final response = await ApiService().get('/activity/recent');
       final data = response.data;
+      final List<dynamic> list = data['activities'] ?? [];
       setState(() {
-        latestAssessment = data['assessment'];
+        recentActivities = list.cast<Map<String, dynamic>>();
         loadingRecent = false;
       });
     } catch (e) {
@@ -77,7 +78,7 @@ class _HomeScreenState extends State<HomeScreen> {
       backgroundColor: mist,
       body: SafeArea(
         child: RefreshIndicator(
-          onRefresh: loadLatestAssessment,
+          onRefresh: loadRecentActivities,
           color: teal,
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
@@ -445,14 +446,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// Max score used for the progress ring, based on assessment type.
-  double _maxScoreFor(String type) {
-    final t = type.toLowerCase();
-    if (t.contains('phq')) return 27; // PHQ-9
-    if (t.contains('gad')) return 21; // GAD-7
-    return 27; // sensible default
-  }
-
   Widget _buildRecentCard() {
     if (loadingRecent) {
       return _whiteCard(
@@ -466,22 +459,15 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
 
-    if (latestAssessment == null) {
+    if (recentActivities.isEmpty) {
       return _whiteCard(
         child: Row(
           children: [
             Container(
               width: 46,
               height: 46,
-              decoration: const BoxDecoration(
-                color: mintIcon,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.assignment_outlined,
-                color: teal,
-                size: 20,
-              ),
+              decoration: const BoxDecoration(color: mintIcon, shape: BoxShape.circle),
+              child: const Icon(Icons.assignment_outlined, color: teal, size: 20),
             ),
             const SizedBox(width: 14),
             const Expanded(
@@ -495,22 +481,70 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
 
-    final riskLevel = (latestAssessment!['riskLevel'] ?? 'unknown').toString();
-    final type = (latestAssessment!['type'] ?? 'Assessment').toString();
-    final score = latestAssessment!['score'];
-    final createdAt = latestAssessment!['createdAt'];
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: const [
+          BoxShadow(color: Color(0x0F123332), blurRadius: 24, offset: Offset(0, 10)),
+        ],
+      ),
+      child: ListView.separated(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        itemCount: recentActivities.length,
+        separatorBuilder: (_, __) => Divider(
+          height: 1,
+          thickness: 1,
+          color: const Color(0xFFEEF4F0),
+          indent: 68,
+        ),
+        itemBuilder: (context, index) {
+          final item = recentActivities[index];
+          return _buildActivityRow(item);
+        },
+      ),
+    );
+  }
 
-    String formattedDate = '';
-    if (createdAt != null) {
-      final date = DateTime.tryParse(createdAt.toString());
-      if (date != null) {
-        formattedDate = '${date.day}/${date.month}/${date.year}';
-      }
+  Widget _buildActivityRow(Map<String, dynamic> item) {
+    final type = (item['type'] ?? '').toString();
+    final title = (item['title'] ?? '').toString();
+    final subtitle = (item['subtitle'] ?? '').toString();
+    final riskLevel = (item['riskLevel'] ?? '').toString();
+    final timestamp = item['timestamp'];
+
+    // Type-based icon & colour
+    IconData icon;
+    Color iconBg;
+    Color iconColor;
+    switch (type) {
+      case 'assessment':
+        icon = Icons.assignment_turned_in_outlined;
+        iconBg = const Color(0xFFE4F0E9);
+        iconColor = teal;
+        break;
+      case 'symptom_analysis':
+        icon = Icons.psychology_outlined;
+        iconBg = const Color(0xFFEDE8F5);
+        iconColor = const Color(0xFF5B3C99);
+        break;
+      case 'checkin':
+        icon = Icons.today_outlined;
+        iconBg = const Color(0xFFFFF3E0);
+        iconColor = amberDeep;
+        break;
+      default:
+        icon = Icons.circle_outlined;
+        iconBg = mintIcon;
+        iconColor = teal;
     }
 
+    // Risk badge colour
     Color riskColor = teal;
     switch (riskLevel.toLowerCase()) {
       case 'severe':
+      case 'high':
         riskColor = const Color(0xFFD85A30);
         break;
       case 'moderate':
@@ -525,116 +559,79 @@ class _HomeScreenState extends State<HomeScreen> {
         break;
     }
 
-    final maxScore = _maxScoreFor(type);
-    final double? ringValue = score is num
-        ? (score / maxScore).clamp(0.0, 1.0).toDouble()
-        : null;
+    // Format date
+    String formattedDate = '';
+    if (timestamp != null) {
+      final date = DateTime.tryParse(timestamp.toString())?.toLocal();
+      if (date != null) {
+        formattedDate = '${date.day}/${date.month}  ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+      }
+    }
 
     return GestureDetector(
       onTap: () {
+        final targetIndex = (type == 'checkin') ? 0 : 1;
         Navigator.pushAndRemoveUntil(
           context,
-          MaterialPageRoute(builder: (context) => const RootScaffold(initialIndex: 1)),
+          MaterialPageRoute(builder: (context) => RootScaffold(initialIndex: targetIndex)),
           (route) => false,
         );
       },
-      child: _whiteCard(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(
           children: [
-            // Score ring
-            SizedBox(
-              width: 62,
-              height: 62,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  CircularProgressIndicator(
-                    value: ringValue ?? 1.0,
-                    strokeWidth: 6,
-                    color: riskColor,
-                    backgroundColor: riskColor.withOpacity(0.14),
-                  ),
-                  Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          score != null ? '$score' : '—',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 17,
-                            height: 1,
-                            color: riskColor,
-                          ),
-                        ),
-                        if (score != null)
-                          Text(
-                            '/${maxScore.toInt()}',
-                            style: const TextStyle(
-                              fontSize: 9,
-                              fontWeight: FontWeight.w600,
-                              color: muted,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(color: iconBg, shape: BoxShape.circle),
+              child: Icon(icon, color: iconColor, size: 20),
             ),
-            const SizedBox(width: 16),
+            const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '$type assessment',
+                    title,
                     style: const TextStyle(
-                      fontSize: 14.5,
+                      fontSize: 13.5,
                       fontWeight: FontWeight.w600,
                       color: Color(0xFF17322E),
                     ),
                   ),
-                  const SizedBox(height: 5),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: riskColor.withOpacity(0.12),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      riskLevel[0].toUpperCase() + riskLevel.substring(1),
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: riskColor,
-                      ),
-                    ),
+                  const SizedBox(height: 3),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(fontSize: 11.5, color: muted),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                   if (formattedDate.isNotEmpty) ...[
-                    const SizedBox(height: 5),
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.calendar_today_outlined,
-                          size: 11,
-                          color: muted,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          formattedDate,
-                          style: const TextStyle(fontSize: 11.5, color: muted),
-                        ),
-                      ],
+                    const SizedBox(height: 3),
+                    Text(
+                      formattedDate,
+                      style: const TextStyle(fontSize: 10, color: muted),
                     ),
                   ],
                 ],
               ),
             ),
-            const Icon(Icons.chevron_right_rounded, color: muted, size: 22),
+            const SizedBox(width: 8),
+            if (riskLevel.isNotEmpty)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: riskColor.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  riskLevel[0].toUpperCase() + riskLevel.substring(1),
+                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: riskColor),
+                ),
+              ),
+            const SizedBox(width: 4),
+            const Icon(Icons.chevron_right_rounded, color: muted, size: 18),
           ],
         ),
       ),

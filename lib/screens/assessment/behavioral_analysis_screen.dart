@@ -41,6 +41,8 @@ class _BehavioralAnalysisScreenState extends State<BehavioralAnalysisScreen> {
   String? _activePlanTitle;
   int _activePlanDay = 1;
   int _activePlanProgress = 0;
+  double _planWellnessScore = 0.0;   // 0.0 – 1.0 — based on total activities done across all days
+  int _completedPlansCount = 0;      // how many 7-day plans have been finished
 
   @override
   void initState() {
@@ -118,23 +120,33 @@ class _BehavioralAnalysisScreenState extends State<BehavioralAnalysisScreen> {
   Future<void> _loadImpactData() async {
     try {
       final dashboardRes = await ImpactService.getDashboard();
-      final insightsRes = await ImpactService.getInsights();
-      final reportRes = await ImpactService.getMonthlyReport();
-      final chartsRes = await ImpactService.getCharts();
+      final insightsRes  = await ImpactService.getInsights();
+      final reportRes    = await ImpactService.getMonthlyReport();
+      final chartsRes    = await ImpactService.getCharts();
 
       final prefs = await SharedPreferences.getInstance();
-      final planTitle = prefs.getString('activePlanTitle');
-      final planDay = prefs.getInt('activePlanDay') ?? 1;
+      final planTitle    = prefs.getString('activePlanTitle');
+      final planDay      = prefs.getInt('activePlanDay') ?? 1;
       final planProgress = prefs.getInt('activePlanProgress') ?? 0;
 
+      // Total activities completed across the entire current 7-day plan:
+      // Each day has 3 activities → max = 7 × 3 = 21
+      final totalDone = ((planDay - 1) * 3) + planProgress;
+      final wellnessScore = (totalDone / 21.0).clamp(0.0, 1.0);
+
+      // Completed plans contribute +14% floor each (each full plan = 21/21 activities)
+      final completedList = prefs.getStringList('completedPlansList') ?? [];
+
       setState(() {
-        _dashboard = dashboardRes['data'] ?? {};
-        _insights = insightsRes['data'] ?? {};
-        _monthlyReport = reportRes['data'] ?? {};
-        _chartsData = chartsRes['data'] ?? {};
-        _activePlanTitle = planTitle;
-        _activePlanDay = planDay;
-        _activePlanProgress = planProgress;
+        _dashboard           = dashboardRes['data'] ?? {};
+        _insights            = insightsRes['data']  ?? {};
+        _monthlyReport       = reportRes['data']    ?? {};
+        _chartsData          = chartsRes['data']    ?? {};
+        _activePlanTitle     = planTitle;
+        _activePlanDay       = planDay;
+        _activePlanProgress  = planProgress;
+        _planWellnessScore   = wellnessScore;
+        _completedPlansCount = completedList.length;
       });
     } catch (e) {
       debugPrint('Error loading impact/progress data: $e');
@@ -265,6 +277,10 @@ class _BehavioralAnalysisScreenState extends State<BehavioralAnalysisScreen> {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 16),
+
+                    // Plan Wellness Score — computed from plan adherence
+                    _buildPlanWellnessBanner(textDark, textMid, border, brand),
                     const SizedBox(height: 24),
 
                     // Section 3: AI Insight
@@ -419,6 +435,112 @@ class _BehavioralAnalysisScreenState extends State<BehavioralAnalysisScreen> {
         color: textDark,
         letterSpacing: -0.3,
       ),
+    );
+  }
+
+  Widget _buildPlanWellnessBanner(Color textDark, Color textMid, Color border, Color brand) {
+    final pct = (_planWellnessScore * 100).toInt();
+    final Color scoreColor;
+    final String scoreLabel;
+    if (pct >= 80) {
+      scoreColor = const Color(0xFF2C8A4B);
+      scoreLabel = 'Excellent';
+    } else if (pct >= 50) {
+      scoreColor = const Color(0xFFE8842B);
+      scoreLabel = 'Good Progress';
+    } else if (pct > 0) {
+      scoreColor = const Color(0xFF174143);
+      scoreLabel = 'Getting Started';
+    } else {
+      scoreColor = const Color(0xFF8BADB0);
+      scoreLabel = 'No Active Plan';
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: border),
+        boxShadow: [
+          BoxShadow(color: brand.withOpacity(0.04), blurRadius: 10, offset: const Offset(0, 4)),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.self_improvement, size: 20, color: Color(0xFF174143)),
+              const SizedBox(width: 8),
+              Text(
+                'Plan Wellness Score',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: textDark),
+              ),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: scoreColor.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  scoreLabel,
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: scoreColor),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: LinearProgressIndicator(
+                    value: _planWellnessScore,
+                    minHeight: 12,
+                    backgroundColor: const Color(0xFFEDF2F2),
+                    valueColor: AlwaysStoppedAnimation<Color>(scoreColor),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Text(
+                '$pct%',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: scoreColor),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              _statChip(
+                Icons.calendar_today_outlined,
+                _activePlanTitle != null ? 'Day $_activePlanDay / 7' : 'No plan active',
+                textMid,
+              ),
+              const SizedBox(width: 10),
+              _statChip(
+                Icons.emoji_events_outlined,
+                '$_completedPlansCount plan${_completedPlansCount == 1 ? '' : 's'} completed',
+                textMid,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _statChip(IconData icon, String label, Color color) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 13, color: color),
+        const SizedBox(width: 4),
+        Text(label, style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.w600)),
+      ],
     );
   }
 

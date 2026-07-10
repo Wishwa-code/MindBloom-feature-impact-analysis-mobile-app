@@ -125,46 +125,84 @@ class _ScreenState extends State<GamificationHomeScreen>
 
   Future<void> _loadSharedPrefsData() async {
     final prefs = await SharedPreferences.getInstance();
-    final points = prefs.getInt('xpPoints') ?? 1250;
-    final streak = prefs.getInt('streakDays') ?? 7;
-    final currentXP = prefs.getInt('currentXP') ?? 340;
-    final activePlan = prefs.getString('activePlan');
+
+    // XP & streak — written by SessionPlayerScreen on completion
+    final points        = prefs.getInt('xpPoints') ?? 0;
+    final streak        = prefs.getInt('streakDays') ?? 0;
+    final currentXP     = prefs.getInt('currentXP') ?? 0;
+    final xpLevel       = prefs.getInt('xpLevel') ?? 1;
+
+    // Active plan
+    final activePlan        = prefs.getString('activePlan');
+    final activePlanDay     = prefs.getInt('activePlanDay') ?? 1;
     final activePlanProgress = prefs.getInt('activePlanProgress') ?? 0;
 
-    String treeState = 'Seedling';
+    // Completed plans history
+    final completedList = prefs.getStringList('completedPlansList') ?? [];
+    final completedCount = completedList.length;
+
+    // Plan Wellness ring value: total activities done / 21 (7 days × 3 activities)
     double wellness = 0.0;
+    String treeState = 'Seedling';
+
     if (activePlan != null) {
-      if (activePlanProgress >= 3) {
+      final totalDone = ((activePlanDay - 1) * 3) + activePlanProgress;
+      wellness = (totalDone / 21.0).clamp(0.0, 1.0);
+
+      if (wellness >= 1.0) {
         treeState = 'Thriving';
-        wellness = 1.0;
-      } else if (activePlanProgress == 2) {
+      } else if (wellness >= 0.5) {
+        treeState = 'Flourishing';
+      } else if (wellness >= 0.25) {
         treeState = 'Growing';
-        wellness = 0.67;
-      } else if (activePlanProgress == 1) {
-        treeState = 'Growing';
-        wellness = 0.33;
       } else {
         treeState = 'Needs Care';
-        wellness = 0.1;
       }
+    } else if (completedCount > 0) {
+      // No active plan but has history — show past achievement
+      wellness = 1.0;
+      treeState = 'Thriving';
     }
+
+    // Rank title derived from XP level + completed plans
+    String rankTitle;
+    final totalLevel = xpLevel + completedCount;
+    if (totalLevel >= 10) {
+      rankTitle = 'Wellness Champion';
+    } else if (totalLevel >= 6) {
+      rankTitle = 'Mindful Guardian';
+    } else if (totalLevel >= 3) {
+      rankTitle = 'Resilient Explorer';
+    } else {
+      rankTitle = 'Mindful Beginner';
+    }
+
+    // Active challenges = number of incomplete plan days remaining
+    final challengesRemaining = activePlan != null ? (7 - activePlanDay + 1).clamp(0, 7) : 0;
+
+    // Badges = one per completed plan + one per 5 streak days
+    final badges = completedCount + (streak ~/ 5);
+
+    // Load user name from prefs
+    final name = prefs.getString('name') ?? 'User';
 
     setState(() {
       _d = _GData(
-        name: 'Alex',
-        rankTitle: 'Mindful Explorer',
-        treeState: treeState,
-        points: points,
-        streak: streak,
-        xpLevel: 5,
-        currentXP: currentXP,
-        xpGoal: 500,
-        challenges: activePlan != null ? 3 : 2,
-        badges: 3,
-        wellness: wellness,
+        name:       name,
+        rankTitle:  rankTitle,
+        treeState:  treeState,
+        points:     points,
+        streak:     streak,
+        xpLevel:    xpLevel,
+        currentXP:  currentXP,
+        xpGoal:     500,
+        challenges: challengesRemaining,
+        badges:     badges,
+        wellness:   wellness,
       );
     });
   }
+
 
   @override
   void dispose() {
